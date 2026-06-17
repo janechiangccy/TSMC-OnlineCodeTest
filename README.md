@@ -3,6 +3,14 @@
 NTHU Cloud Native 期末專案——線上程式測驗平台。User 提交 Python / C++ code，
 backend 排隊送進判題 sandbox、回傳 verdict。
 
+> ## 關於這個 Fork
+>
+> 本專案原為 NTHU 雲端原生課程的**團隊期末作品**，模組分工見下方 [Roles](#roles)。
+> 此 Fork 由我（Jane Chiang / janechiangccy）維護，目的是練習把整個專案**部署上 AWS**
+> （k3s on EC2、ECR、S3、Terraform、GitHub Actions CI/CD）。
+> 上雲部署的部分為我獨立完成；原專案的 backend / worker / sandbox 等模組為團隊成員共同開發。
+> 部署規劃見 [`docs/cloud-migration-plan.md`](docs/cloud-migration-plan.md)。
+
 ## Architecture
 
 ```
