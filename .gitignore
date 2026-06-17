@@ -1,5 +1,6 @@
 .env
 .venv/
+.venv*/
 .vscode/
 
 # vim swap files
