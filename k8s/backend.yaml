@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: default
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret           # 私有 ECR 認證用，pull image 才不會 401
+      containers:
+        - name: backend
+          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/octest-backend:latest
+          imagePullPolicy: Always    # 配 :latest，每次重啟都重拉最新 image
+          ports:
+            - containerPort: 8000
+          env:
+            - name: POSTGRES_HOST
+              value: pg               # k8s service 名稱、非機密，保留明文
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: postgres-secret, key: POSTGRES_USER }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD }
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: postgres-secret, key: POSTGRES_DB }
+            - name: REDIS_HOST
+              value: redis
+            - name: REDIS_PORT
+              value: "6379"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: backend-secrets, key: JWT_SECRET }
+            - name: CANDIDATE_PASSWORD_SHA_SECRET
+              valueFrom:
+                secretKeyRef: { name: backend-secrets, key: CANDIDATE_PASSWORD_SHA_SECRET }
+          resources:
+            requests:                 # 排程保證：至少預留這麼多才把 pod 放上 node
+              cpu: 100m               # 100m = 0.1 顆 CPU
+              memory: 128Mi
+            limits:                   # 硬上限：CPU 超過被 throttle、記憶體超過被 OOMKilled
+              cpu: 500m
+              memory: 512Mi
+          # startupProbe：保護慢啟動。容器開機要先跑 alembic migration，
+          # 過了之前 liveness/readiness 不會啟動，避免 migration 還沒好就被誤殺。
+          startupProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 5
+            failureThreshold: 30      # 最多給 ~150s (5s×30) 跑完 migration + 啟動
+          # readinessProbe：沒過 → 從 Service endpoints 移除（不送流量），但不重啟
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # livenessProbe：連續失敗 → kubelet 重啟容器（救死當的 process）
+          livenessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: default
+  labels:
+    app: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: backend
+  ports:
+    - port: 8000
+      targetPort: 8000

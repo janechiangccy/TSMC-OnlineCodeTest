@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      labels:
+        app: cloudflared
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          # Quick Tunnel：匿名臨時通道，把 http://backend:8000 對外用 HTTPS 曝光。
+          # 缺點：pod 一重啟，trycloudflare.com 網址就換一個（正式環境改 Named Tunnel）。
+          args: ["tunnel", "--no-autoupdate", "--url", "http://backend:8000"]
