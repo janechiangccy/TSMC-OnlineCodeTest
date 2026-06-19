@@ -104,12 +104,11 @@ def seed_problems(db: Session) -> None:
     db.commit()
 
 def init_development_data(db: Session, bind_engine=None) -> None:
-    """資料庫初始化主要生命週期控制"""
-    logger.info("正在建立資料庫實體資料表 (若不存在)...")
-    if bind_engine is None:
-        bind_engine = engine
-    Base.metadata.create_all(bind=bind_engine)
-    
+    """灌入 Demo 種子資料。
+
+    schema 改由 Alembic migration 建立（Dockerfile CMD 會先跑 alembic upgrade head），
+    這裡不再 create_all。bind_engine 參數保留以相容既有測試呼叫，目前未使用。
+    """
     seed_users(db)
     seed_problems(db)
 

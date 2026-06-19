@@ -81,6 +81,13 @@ jobs:
         run: |
           docker compose up -d pg redis minio backend worker mailhog email-worker
 
+      - name: Dump backend logs on failure
+        if: failure()
+        run: |
+          echo "===== backend ====="; docker compose logs --no-color backend || true
+          echo "===== pg ====="; docker compose logs --no-color pg || true
+          echo "===== ps ====="; docker compose ps || true
+
       # 3. 設定 Node.js 與安裝 Frontend 依賴
       - name: Set up Node.js
         uses: actions/setup-node@v4

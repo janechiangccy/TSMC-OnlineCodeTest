@@ -7,7 +7,9 @@ services:
     # The resulting image is tagged with the `image:` name from the main file
     # (backend:dev), so other compose commands stay consistent.
     build: ./backend
-    command: ["sh", "-c", "python app/db/init_db.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+    # 跟 image CMD 一致：先跑 alembic 建表（schema 已改由 Alembic 接管，lifespan 不再 create_all），
+    # 再 seed + uvicorn（dev 多帶 --reload 熱重載）。少了 alembic 會 init_db 時 "users does not exist"。
+    command: ["sh", "-c", "alembic upgrade head && python app/db/init_db.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
     
   worker:
     build: ./judge-worker

@@ -25,8 +25,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.logging import setup_logging
 from app.core.config import settings
 from app.core.redis_client import init_redis_health_check
-from app.db.base import Base
-from app.db.session import engine
 from app.models.user import User
 
 setup_logging(log_level=getattr(settings, "LOG_LEVEL", "INFO"))
@@ -37,8 +35,7 @@ from app.api.deps import get_storage
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-
+    # schema 改由 Alembic migration 建立（見 Dockerfile CMD: alembic upgrade head），啟動不再 create_all
     logger.info("Online Code Test Backend 正在啟動，開始執行生命週期初始化...")
     init_redis_health_check()
 
