@@ -38,3 +38,8 @@ scripts/e2e/test-results/
 .scannerwork/
 .sonar/
 .sonarlint/
+
+# k8s real Secret values — never commit (only secrets.example.yaml with placeholders is tracked)
+k8s/secret.yaml
+k8s/secrets.yaml
+!k8s/secrets.example.yaml
