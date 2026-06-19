@@ -59,6 +59,7 @@ def r():
 def fake_spawner():
     """Spawner mock — set .run.return_value or .run.side_effect in each test."""
     sp = MagicMock()
+    sp.batch_preferred = False  # 走逐筆 run() 路徑（這些 test 測的是執行層 fail-fast）
     sp.run.return_value = _make_completed_run()
     return sp
 
@@ -357,6 +358,68 @@ def test_run_official_fail_fast_breaks_on_wa(fake_spawner):
     assert len(per_tc) == 2, "fail-fast 應該在 WA 那筆 break"
     assert [tc["case_verdict"] for tc in per_tc] == ["AC", "WA"]
     assert fake_spawner.run.call_count == 2
+
+
+# ── run_official batch path（k8s：batch_preferred=True）──────────────
+
+
+def _batch_spawner():
+    sp = MagicMock()
+    sp.batch_preferred = True
+    return sp
+
+
+def test_run_official_batch_uses_run_batch():
+    """batch_preferred → 走 run_batch 整批、不逐筆 run()，cases + memory_limit 都有傳。"""
+    testcases = [
+        {"testcase_id": 1, "input_data": "1 2\n", "expected_output": "3\n", "is_sample": True},
+        {"testcase_id": 2, "input_data": "5 7\n", "expected_output": "12\n", "is_sample": False},
+    ]
+    sp = _batch_spawner()
+    sp.run_batch.return_value = [
+        _make_completed_run(stdout="3\n", duration=0.05),
+        _make_completed_run(stdout="12\n", duration=0.07),
+    ]
+
+    per_tc, _, max_exec_ms = worker.run_official(
+        spawner=sp, source="x", language="python",
+        testcases=testcases, time_limit_ms=1000, submission_id="sub-test",
+        memory_limit_mb=256,
+    )
+
+    assert [tc["case_verdict"] for tc in per_tc] == ["AC", "AC"]
+    assert max_exec_ms == 70
+    sp.run.assert_not_called()                       # batch 路徑不該逐筆 run()
+    assert sp.run_batch.call_count == 1
+    _, kwargs = sp.run_batch.call_args
+    assert kwargs["cases"] == ["1 2\n", "5 7\n"]      # 整批 cases
+    assert kwargs["memory_limit_mb"] == 256          # 題目 memory 有串進去
+
+
+def test_run_official_batch_fail_fast_is_result_level():
+    """batch：全部測資都在一個 Job 跑過（run_batch 拿到全部），fail-fast 只在結果層停。"""
+    testcases = [
+        {"testcase_id": 1, "input_data": "a", "expected_output": "3\n", "is_sample": True},
+        {"testcase_id": 2, "input_data": "b", "expected_output": "12\n", "is_sample": False},
+        {"testcase_id": 3, "input_data": "c", "expected_output": "10\n", "is_sample": False},
+    ]
+    sp = _batch_spawner()
+    sp.run_batch.return_value = [
+        _make_completed_run(stdout="3\n"),
+        _make_completed_run(stdout="99\n"),          # WA
+        _make_completed_run(stdout="10\n"),
+    ]
+
+    per_tc, _, _ = worker.run_official(
+        spawner=sp, source="x", language="python",
+        testcases=testcases, time_limit_ms=1000, submission_id="sub-test",
+    )
+
+    # 結果層 fail-fast：只報到 WA 那筆（2 筆）
+    assert [tc["case_verdict"] for tc in per_tc] == ["AC", "WA"]
+    # 但「全部 3 筆」都已在同一個 Job 內執行過
+    _, kwargs = sp.run_batch.call_args
+    assert len(kwargs["cases"]) == 3
 
 
 def test_run_official_passes_safety_margin_to_spawner(fake_spawner):

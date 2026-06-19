@@ -19,11 +19,13 @@
 #   docker inspect --format='{{index .RepoDigests 0}}' debian:bookworm-slim
 FROM debian@sha256:f9c6a2fd2ddbc23e336b6257a5245e31f996953ef06cd13a59fa0a1df2d5c252
 
-# 裝 g++ + 必要 deps（libstdc++, binutils 等會被 apt 自動帶進來）
-#   --no-install-recommends：只裝 hard deps，不裝「文件、debugger、其他語言」
+# 裝 g++ + python3 + 必要 deps（libstdc++, binutils 等會被 apt 自動帶進來）
+#   --no-install-recommends：只裝 hard deps，不裝「文件、debugger」
+#   python3：K8s Jobs 模式下，judge harness 是 python，要在這個 image 內跑
+#            （python sandbox image 是 distroless 自帶 python3；cpp image 要補上）
 #   清 apt cache：節省 image size + 不留下 attack surface
 RUN apt-get update \
- && apt-get install -y --no-install-recommends g++ \
+ && apt-get install -y --no-install-recommends g++ python3 \
  && rm -rf /var/lib/apt/lists/*
 
 # 自建 nonroot user (uid 跟 Step 5 對齊)

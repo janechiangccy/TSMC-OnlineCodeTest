@@ -33,7 +33,7 @@ import redis
 import requests
 
 from spawner.base import CompletedRun, SandboxSpawner, SpawnerError
-from spawner.docker_spawner import DockerSpawner
+from spawner import make_spawner
 
 class WorkerJSONFormatter(logging.Formatter):
     """評測機專用結構化 JSON 格式化器"""
@@ -133,6 +133,7 @@ def run_official(
     time_limit_ms: int,
     submission_id: str,
     fail_fast: bool = True,
+    memory_limit_mb: int | None = None,
 ) -> tuple[list, str, int]:
     """跑 submission 的所有 testcases。
 
@@ -160,19 +161,35 @@ def run_official(
         extra={"submission_id": submission_id, "action": "judge_start"}
     )
 
+    # batch_preferred（k8s）：整批跑一個 Job，省 pod 排程；fail-fast 改在「結果層」（下方 break）。
+    # 否則（docker）：迴圈內逐筆 run()，break 能在執行前停 → 保留「執行層」fail-fast。
+    batch_results = None
+    if spawner.batch_preferred:
+        batch_results = spawner.run_batch(
+            image=image,
+            source=source,
+            source_filename=source_filename,
+            cases=[tc["input_data"] for tc in testcases],
+            timeout=timeout_sec,
+            memory_limit_mb=memory_limit_mb,
+        )
+
     for idx, tc in enumerate(testcases, start=1):
         log.info(
             f"[TC {idx}/{len(testcases)}] 正在孵化沙盒容器執行測試... [SubmissionID: {submission_id}]",
             extra={"submission_id": submission_id, "testcase_id": tc["testcase_id"]}
         )
 
-        result = spawner.run(
-            image=image,
-            source=source,
-            source_filename=source_filename,
-            stdin=tc["input_data"],
-            timeout=timeout_sec,
-        )
+        if batch_results is not None:
+            result = batch_results[idx - 1]
+        else:
+            result = spawner.run(
+                image=image,
+                source=source,
+                source_filename=source_filename,
+                stdin=tc["input_data"],
+                timeout=timeout_sec,
+            )
         case_verdict = decide_case_verdict(result, tc["expected_output"], language)
         exec_ms = int(result.duration_sec * 1000)
 
@@ -324,6 +341,7 @@ def process_submission(
             time_limit_ms=msg["time_limit_ms"],
             submission_id=sub_id,
             fail_fast=not is_run_only,
+            memory_limit_mb=msg.get("memory_limit_mb"),
         )
     except Exception as e:
         # L1/L2 任何錯 → failure callback（不分 exception class、senior audit 砍掉）
@@ -438,7 +456,7 @@ def main() -> None:
 
     r = redis.from_url(REDIS_URL, decode_responses=False)
     http = requests.Session()
-    spawner = DockerSpawner()
+    spawner = make_spawner()  # 依 SANDBOX_RUNTIME 選 docker / k8s
 
     log.info(f"Worker 評測大腦正在啟動；redis={REDIS_URL} backend={BACKEND_URL}")
     swept = startup_sweep(r)

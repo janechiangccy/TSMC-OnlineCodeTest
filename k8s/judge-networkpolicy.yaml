@@ -1,0 +1,25 @@
+# 判題 pod 的網路隔離 —— 等同 docker 的 --network=none。
+# 選中 app=sandbox 的 pod（K8sSpawner 給 Job pod 貼的 label），全部 ingress/egress 拒絕。
+# 跑陌生人 code 的 pod 不該能連 backend / pg / redis / 外網。
+#
+# 套用：kubectl apply -f k8s/judge-networkpolicy.yaml
+# 注意：NetworkPolicy 要 CNI 有 enforce 才有效。k3s 內建 NetworkPolicy controller（預設開啟，
+#       除非用 --disable-network-policy 啟動），所以 k3s 上有效。
+#
+# 機制：policyTypes 列了 Ingress/Egress，但「沒有任何 ingress/egress 規則」= 全部拒絕（白名單模型）。
+#       判題 pod 不需要網路：source/input 走 ConfigMap、結果走 pod log（kubelet 收，非網路），
+#       所以連 DNS 都不用開。
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-deny-all
+  namespace: judge
+spec:
+  podSelector:
+    matchLabels:
+      app: sandbox
+  policyTypes:
+    - Ingress
+    - Egress
+  # 故意留空 → 不放行任何流量

@@ -50,6 +50,11 @@ class SandboxSpawner(ABC):
       - 平台真的壞掉（daemon 死、API 不通）才 raise——這是異常事件
     """
 
+    # 能力旗標：run_official 用它決定走「整批一次（run_batch）」還是「逐筆 run() + 執行層 fail-fast」。
+    # docker（False）：逐筆便宜，保留 fail-fast；k8s（True）：pod 排程貴，整批一次省排程。
+    # 用旗標而非 isinstance，worker 不需感知背後是哪個平台。
+    batch_preferred: bool = False
+
     @abstractmethod
     def run(
         self,
@@ -77,3 +82,32 @@ class SandboxSpawner(ABC):
             新版 source 走 /sandbox readonly mount、stdin 純粹是 process stdin。
         """
         ...
+
+    def run_batch(
+        self,
+        image: str,
+        source: str,
+        source_filename: str,
+        cases: list[str],
+        timeout: int,
+        memory_limit_mb: int | None = None,
+    ) -> list[CompletedRun]:
+        """跑「一次提交」的整批 testcase。
+
+        Args:
+            cases: 每個元素是一筆 testcase 的 stdin（input_data）；順序 == 回傳順序。
+            timeout: 每一筆的執行上限（秒），逐筆套用（不是整批）。
+            memory_limit_mb: 題目記憶體上限（MB），對「使用者程式」單獨套用。
+                K8sSpawner 在 harness 內用 rlimit 套（超過→該筆 MLE）。
+                None → 不額外套。DockerSpawner 沿用固定天花板、忽略此值（維持現有行為）。
+
+        Returns:
+            list[CompletedRun]，長度與順序對齊 cases。
+
+        預設實作：逐筆呼叫 run()。DockerSpawner 直接沿用即可（docker run 本來就快）。
+        K8sSpawner override 成「一個 Job 內用 harness 跑完整批」，把 50 次 pod 排程降為 1 次。
+        """
+        return [
+            self.run(image, source, source_filename, stdin, timeout)
+            for stdin in cases
+        ]
