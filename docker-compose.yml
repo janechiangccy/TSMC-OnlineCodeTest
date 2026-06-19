@@ -58,12 +58,14 @@ services:
         condition: service_healthy
     # python -c probe: slim image has no curl/wget, but always has python.
     # Hits /health (liveness only — does not touch DB).
+    # start_period 拉長：啟動要先跑 alembic upgrade head + seed（450 筆測資）才開 port，
+    # CI runner 同時 pull/build 多個 image 時資源吃緊，太短的 grace 會誤判 unhealthy。
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
 
   redis:
