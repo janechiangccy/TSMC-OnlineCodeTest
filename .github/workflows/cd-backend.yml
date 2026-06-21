@@ -1,0 +1,66 @@
+# CD：push 到 main 且改動 backend → 自動部署 backend 到 EC2 k3s。
+#
+# 設計（SSH 直送，不依賴會過期的 AWS/ECR 憑證）：
+#   runner build backend image → docker save tar → scp 到 EC2
+#   → k3s ctr 匯入 containerd → kubectl set image <git-sha> → rollout
+#
+# 需要的 GitHub Secrets（Settings → Secrets and variables → Actions）：
+#   EC2_SSH_KEY  ── k3s-key.pem 的「完整內容」（含 BEGIN/END 行）
+#   EC2_HOST     ── EC2 的 EIP，例：100.51.187.227
+#
+# 注意：backend 的 imagePullPolicy 必須是 IfNotPresent（見 k8s/backend.yaml），
+#       k3s 才會用本地匯入的 image、不去 ECR 拉。
+name: CD Backend
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+      - ".github/workflows/cd-backend.yml"
+  workflow_dispatch: {}            # 允許在 GitHub 網頁手動觸發（不用 push）
+
+concurrency:
+  group: cd-backend               # 同時只跑一個部署，新的取代排隊中的舊的
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest        # runner 本身就是 amd64，跟 EC2 一致
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build backend image (git-sha tag)
+        run: |
+          TAG="octest-backend:${GITHUB_SHA::12}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          docker build -t "$TAG" ./backend
+          docker save "$TAG" -o /tmp/backend.tar
+          ls -lh /tmp/backend.tar
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/key.pem
+          chmod 600 ~/.ssh/key.pem
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Ship image to EC2 (scp)
+        run: |
+          scp -i ~/.ssh/key.pem -o StrictHostKeyChecking=no \
+            /tmp/backend.tar "ubuntu@${{ secrets.EC2_HOST }}:/tmp/backend.tar"
+
+      - name: Import into k3s + rollout
+        run: |
+          ssh -i ~/.ssh/key.pem -o StrictHostKeyChecking=no "ubuntu@${{ secrets.EC2_HOST }}" "
+            set -e
+            sudo k3s ctr -n k8s.io images import /tmp/backend.tar
+            sudo kubectl set image deploy/backend backend=${TAG} -n default
+            sudo kubectl rollout status deploy/backend -n default --timeout=180s
+            rm -f /tmp/backend.tar
+          "
+
+      - name: Cleanup local key
+        if: always()
+        run: rm -f ~/.ssh/key.pem

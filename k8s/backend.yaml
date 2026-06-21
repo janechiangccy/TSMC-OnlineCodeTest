@@ -20,7 +20,9 @@ spec:
       containers:
         - name: backend
           image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/octest-backend:latest
-          imagePullPolicy: Always    # 配 :latest，每次重啟都重拉最新 image
+          # IfNotPresent：CD（cd-backend.yml）用 SSH 把 build 好的 image 匯入 k3s containerd、
+          # 再 set image 成 git-sha tag。本地已有就不去 ECR 拉（CD 不依賴會過期的 ECR 憑證）。
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
           env:
