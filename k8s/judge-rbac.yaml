@@ -1,0 +1,58 @@
+# judge-worker 的最小權限 RBAC —— 取代 DooD 的 docker.sock（宿主機 root）。
+# worker 用這個 ServiceAccount，只能在 judge namespace 開判題 Job、讀 log，別的都不能碰。
+#
+# 套用：kubectl apply -f k8s/judge-rbac.yaml
+# 注意：worker 的 Deployment 要設 serviceAccountName: judge-worker 且跑在 judge namespace
+#       （或把 worker 留在別的 ns、改用跨 ns binding；v1 先讓 worker 也跑 judge ns 最單純）。
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: judge
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: judge-worker
+  namespace: judge
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: judge-worker
+  namespace: judge
+rules:
+  # 開 / 查 / 清判題 Job（run_batch 的 create + wait 的 read status + cleanup 的 delete）
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  # read_namespaced_job_status 讀的是 status 子資源（需單獨授權）
+  - apiGroups: ["batch"]
+    resources: ["jobs/status"]
+    verbs: ["get"]
+  # 找 Job 的 pod（list by job-name label）
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  # 讀判題輸出（harness 印的 JSON 走 pod log）
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # 把 source + input + harness 打包送進 Job
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: judge-worker
+  namespace: judge
+subjects:
+  - kind: ServiceAccount
+    name: judge-worker
+    namespace: judge
+roleRef:
+  kind: Role
+  name: judge-worker
+  apiGroup: rbac.authorization.k8s.io
