@@ -45,6 +45,27 @@ spec:
             - name: CANDIDATE_PASSWORD_SHA_SECRET
               valueFrom:
                 secretKeyRef: { name: backend-secrets, key: CANDIDATE_PASSWORD_SHA_SECRET }
+            - name: WORKER_SECRET          # worker callback 驗證用，與 judge-worker 同值
+              valueFrom:
+                secretKeyRef: { name: backend-secrets, key: WORKER_SECRET }
+            # ── 物件儲存：雲端用 AWS S3（submission source code）──
+            - name: STORAGE_BACKEND
+              value: s3
+            - name: S3_BUCKET
+              value: octest-submissions-69rwn8g7   # 全球唯一；換環境要改
+            - name: AWS_REGION
+              value: us-east-1
+            # 臨時 STS 憑證（Learner Lab 會過期 → 重刷 aws-creds Secret）。
+            # Phase 2.5 改 IRSA 後可整段拿掉，改用 ServiceAccount 自動取得短期憑證。
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: aws-creds, key: AWS_ACCESS_KEY_ID }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: aws-creds, key: AWS_SECRET_ACCESS_KEY }
+            - name: AWS_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef: { name: aws-creds, key: AWS_SESSION_TOKEN }
           resources:
             requests:                 # 排程保證：至少預留這麼多才把 pod 放上 node
               cpu: 100m               # 100m = 0.1 顆 CPU
