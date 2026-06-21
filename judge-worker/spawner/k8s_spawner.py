@@ -25,6 +25,10 @@ TMP_SIZE = "128Mi"           # /tmp emptyDir 上限（cpp a.out + 每筆 work di
 TTL_SEC = 120                # 跑完 120s 自動清 Job（留窗口 debug）
 DEADLINE_BUFFER_SEC = 30     # activeDeadlineSeconds 的緩衝（容器啟動 + 編譯）
 POLL_INTERVAL_SEC = 1
+IMAGE_PULL_SECRET = "ecr-secret"   # 判題 pod 拉私有 ECR sandbox image 用（judge ns 內）
+SANDBOX_UID = 65532                 # sandbox image 的 nonroot uid（python distroless / cpp 都是 65532）
+LOG_READ_RETRIES = 10               # pod log 收集有延遲，空 log 重試
+LOG_READ_BACKOFF_SEC = 1
 
 
 class K8sSpawner(SandboxSpawner):
@@ -85,13 +89,14 @@ class K8sSpawner(SandboxSpawner):
             command=HARNESS_CMD,
             env=[
                 client.V1EnvVar("SOURCE_FILENAME", source_filename),
-                client.V1EnvVar("CASE_TIMEOUT", str(timeout)),
+                client.V1EnvVar("CASE_TIMEOUT", str(int(timeout))),  # harness int() 解析，需整數字串
                 client.V1EnvVar("NUM_CASES", str(num_cases)),
                 client.V1EnvVar("MEMORY_LIMIT_MB", str(memory_limit_mb or 0)),
                 client.V1EnvVar("PYTHONDONTWRITEBYTECODE", "1"),  # /sandbox 是 :ro，別讓 py 寫 .pyc 噴錯
             ],
             security_context=client.V1SecurityContext(
                 run_as_non_root=True,
+                run_as_user=SANDBOX_UID,  # image USER 是名字 "nonroot"，k8s 要數字 UID 才能驗 non-root
                 allow_privilege_escalation=False,
                 read_only_root_filesystem=True,
                 capabilities=client.V1Capabilities(drop=["ALL"]),
@@ -107,6 +112,7 @@ class K8sSpawner(SandboxSpawner):
         pod_spec = client.V1PodSpec(
             restart_policy="Never",
             automount_service_account_token=False,  # 判題 pod 不需要 k8s token
+            image_pull_secrets=[client.V1LocalObjectReference(name=IMAGE_PULL_SECRET)],
             containers=[container],
             volumes=[
                 client.V1Volume(
@@ -130,7 +136,8 @@ class K8sSpawner(SandboxSpawner):
             spec=client.V1JobSpec(
                 backoff_limit=0,
                 ttl_seconds_after_finished=TTL_SEC,
-                active_deadline_seconds=timeout * num_cases + DEADLINE_BUFFER_SEC,
+                # k8s API 要 int64：timeout 是 float（time_limit_ms/1000 + margin），需取整
+                active_deadline_seconds=int(timeout * num_cases + DEADLINE_BUFFER_SEC),
                 template=template,
             ),
         )
@@ -153,15 +160,33 @@ class K8sSpawner(SandboxSpawner):
         raise SpawnerError(f"job {name} 等超過 {deadline_sec + 15}s 仍未結束（可能 pod 卡 Pending/ImagePull）")
 
     # ── 讀 pod log ───────────────────────────────────────────────────────────
+    # Job succeeded 後，pod log 不一定立刻可讀（distroless pod 結束很快，log 收集有延遲）。
+    # 空 log 時重試幾次，避免 race 造成「回傳 0 筆」誤判。
     def _read_pod_logs(self, job_name) -> str:
         pods = self.core.list_namespaced_pod(
             self.namespace, label_selector=f"job-name={job_name}"
         )
         if not pods.items:
             raise SpawnerError(f"no pod found for job {job_name}")
-        return self.core.read_namespaced_pod_log(
-            pods.items[0].metadata.name, self.namespace
-        )
+        pod_name = pods.items[0].metadata.name
+        last_err = None
+        for attempt in range(LOG_READ_RETRIES):
+            try:
+                # _preload_content=False：拿原始 bytes，自己 decode。
+                # 預設 True 時，client 會把「剛好是合法 JSON 的 log」自動反序列化成 dict，
+                # 再 str() 化成單引號 repr → json.loads 解不了（k8s python client 的陷阱）。
+                resp = self.core.read_namespaced_pod_log(
+                    pod_name, self.namespace, _preload_content=False
+                )
+                logs = resp.data.decode("utf-8", errors="replace")
+                if logs.strip():
+                    return logs
+                last_err = f"empty (attempt {attempt})"
+            except client.ApiException as e:
+                last_err = f"ApiException {e.status} (attempt {attempt})"
+            time.sleep(LOG_READ_BACKOFF_SEC)
+        print(f"[k8s_spawner] WARN read log pod={pod_name} 最終空: {last_err}", flush=True)
+        return ""  # 真的空 → 交給 _parse_logs 用「筆數不符」報錯
 
     # ── 解析 harness 印的 JSON lines → list[CompletedRun] ─────────────────────
     def _parse_logs(self, logs: str, expected: int) -> list[CompletedRun]:

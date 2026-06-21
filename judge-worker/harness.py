@@ -113,7 +113,7 @@ def _truncate(s: str) -> str:
 
 def main() -> int:
     source_filename = os.environ["SOURCE_FILENAME"]
-    timeout = int(os.environ["CASE_TIMEOUT"])
+    timeout = int(float(os.environ["CASE_TIMEOUT"]))  # 容錯：可能傳進 "4" 或 "4.0"
     num_cases = int(os.environ["NUM_CASES"])
     mem_limit_mb = int(os.environ.get("MEMORY_LIMIT_MB", "0"))
 
