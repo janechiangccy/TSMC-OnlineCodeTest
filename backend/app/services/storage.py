@@ -39,34 +39,40 @@ EXT_BY_LANGUAGE = {
 class StorageService:
     def __init__(
         self,
-        endpoint: str,
-        access_key: str,
-        secret_key: str,
+        endpoint: Optional[str],
+        access_key: Optional[str],
+        secret_key: Optional[str],
         bucket: str,
         expires_sec: int = 600,
         external_endpoint: Optional[str] = None,
+        region: str = "us-east-1",
+        session_token: Optional[str] = None,
     ):
         self._endpoint = endpoint
         self._bucket = bucket
         self._expires_sec = expires_sec
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=endpoint,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name="us-east-1",                # MinIO accepts any region
-            config=Config(signature_version="s3v4"),
-        )
-        # Use external_endpoint for generating presigned URLs (for external browser access)
-        signing_endpoint = external_endpoint or endpoint
-        self._signing_client = boto3.client(
-            "s3",
-            endpoint_url=signing_endpoint,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name="us-east-1",
-            config=Config(signature_version="s3v4"),
-        )
+
+        # endpoint=None → boto3 連真 AWS S3；有值 → 連 MinIO（S3-compatible）。
+        # access_key=None → 不顯式傳憑證，boto3 走「預設認證鏈」（讀 AWS_* env / instance role）。
+        #   臨時 STS 憑證一定要連 session_token 一起帶，少了會 InvalidToken。
+        common = dict(region_name=region, config=Config(signature_version="s3v4"))
+        if endpoint:
+            common["endpoint_url"] = endpoint
+        if access_key:
+            common["aws_access_key_id"] = access_key
+            common["aws_secret_access_key"] = secret_key
+            if session_token:
+                common["aws_session_token"] = session_token
+
+        self._client = boto3.client("s3", **common)
+        # MinIO 才需要 external_endpoint 簽 URL（內部 minio:9000 vs 瀏覽器 localhost:9000）；
+        # 真 S3 的 presigned URL 到處可用，兩個 client 共用一個即可。
+        if external_endpoint and external_endpoint != endpoint:
+            signing = dict(common)
+            signing["endpoint_url"] = external_endpoint
+            self._signing_client = boto3.client("s3", **signing)
+        else:
+            self._signing_client = self._client
 
     @property
     def bucket(self) -> str:
@@ -214,12 +220,30 @@ class StorageService:
 
 
 def build_storage_from_env() -> StorageService:
-    """Construct a StorageService from process env. Called from get_storage dep."""
+    """Construct a StorageService from process env. Called from get_storage dep.
+
+    STORAGE_BACKEND=s3    → 真 AWS S3（雲端 k8s）：endpoint 留空、憑證走 boto3 預設認證鏈
+                            （AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN env）。
+    STORAGE_BACKEND=minio → MinIO（本機 compose，預設）：顯式帶 endpoint + 帳密。
+    """
+    backend = os.environ.get("STORAGE_BACKEND", "minio").lower()
+    expires = int(os.environ.get("STORAGE_PRESIGN_EXPIRES_SEC", os.environ.get("MINIO_PRESIGN_EXPIRES_SEC", "600")))
+
+    if backend == "s3":
+        return StorageService(
+            endpoint=None,                 # 真 S3，用 AWS 預設 endpoint
+            access_key=None,               # 走 boto3 預設認證鏈（讀 AWS_* env）
+            secret_key=None,
+            bucket=os.environ["S3_BUCKET"],
+            expires_sec=expires,
+            region=os.environ.get("AWS_REGION", "us-east-1"),
+        )
+
     return StorageService(
         endpoint=os.environ.get("MINIO_ENDPOINT", "http://minio:9000"),  # NOSONAR — internal Docker Compose networking
         access_key=os.environ["MINIO_USER"],
         secret_key=os.environ["MINIO_PASSWORD"],
         bucket=os.environ.get("MINIO_BUCKET", "octest-submissions"),
-        expires_sec=int(os.environ.get("MINIO_PRESIGN_EXPIRES_SEC", "600")),
+        expires_sec=expires,
         external_endpoint=os.environ.get("MINIO_EXTERNAL_ENDPOINT", "http://localhost:9000"),  # NOSONAR — local development endpoint
     )
