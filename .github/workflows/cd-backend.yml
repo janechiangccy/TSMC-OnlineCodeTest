@@ -5,7 +5,8 @@
 #   → k3s ctr 匯入 containerd → kubectl set image <git-sha> → rollout
 #
 # 需要的 GitHub Secrets（Settings → Secrets and variables → Actions）：
-#   EC2_SSH_KEY  ── k3s-key.pem 的「完整內容」（含 BEGIN/END 行）
+#   EC2_SSH_KEY  ── k3s-key.pem 的「base64 編碼」（單行；`base64 -i key.pem | tr -d '\n'`）
+#                  用 base64 避免多行私鑰在 Secret/runner 間掉換行 → libcrypto 讀不出 key
 #   EC2_HOST     ── EC2 的 EIP，例：100.51.187.227
 #
 # 注意：backend 的 imagePullPolicy 必須是 IfNotPresent（見 k8s/backend.yaml），
@@ -40,10 +41,14 @@ jobs:
           ls -lh /tmp/backend.tar
 
       - name: Setup SSH key
+        env:
+          SSH_KEY_B64: ${{ secrets.EC2_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/key.pem
+          echo "$SSH_KEY_B64" | base64 -d > ~/.ssh/key.pem
           chmod 600 ~/.ssh/key.pem
+          # 驗證 key 真的可載入（早點失敗、訊息清楚）
+          ssh-keygen -l -f ~/.ssh/key.pem
           ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
       - name: Ship image to EC2 (scp)
