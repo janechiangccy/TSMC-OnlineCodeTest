@@ -71,6 +71,12 @@ WORKER_SECRET = os.environ.get("WORKER_SECRET")          # required at runtime; 
 QUEUE_PENDING = os.getenv("QUEUE_PENDING", "submissions:pending")
 QUEUE_PROCESSING = os.getenv("QUEUE_PROCESSING", "submissions:processing")
 
+# sandbox image 命名：compose（docker）用本地短名 "sandbox:python"；
+# k8s 從 ECR 拉，要完整 URL，例：SANDBOX_IMAGE_PREFIX=".../sandbox-" + SANDBOX_IMAGE_SUFFIX=":latest"
+#   → ".../sandbox-python:latest"。預設維持 compose 的 "sandbox:" + "" 行為。
+SANDBOX_IMAGE_PREFIX = os.getenv("SANDBOX_IMAGE_PREFIX", "sandbox:")
+SANDBOX_IMAGE_SUFFIX = os.getenv("SANDBOX_IMAGE_SUFFIX", "")
+
 # 給 container 啟動 + cpp 編譯 buffer，避免合法程式被 sandbox timeout 誤判 TLE
 SAFETY_MARGIN_SEC = 2
 
@@ -148,7 +154,7 @@ def run_official(
         judge_log:    所有 testcase 的 stderr 串起來（"[tc <id>] <stderr>"）
         max_exec_ms:  跑過的 testcase 中最慢的 exec_time_ms（給合約 3 的 exec_time_ms）
     """
-    image = f"sandbox:{language}"
+    image = f"{SANDBOX_IMAGE_PREFIX}{language}{SANDBOX_IMAGE_SUFFIX}"
     source_filename = SOURCE_FILENAME_BY_LANGUAGE[language]
     timeout_sec = time_limit_ms / 1000.0 + SAFETY_MARGIN_SEC
 
