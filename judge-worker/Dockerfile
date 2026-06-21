@@ -27,9 +27,10 @@ WORKDIR /app
 COPY requirements.txt /app/
 RUN pip install --no-cache-dir -r requirements.txt
 
-# spawner package + worker entrypoint
+# spawner package + worker entrypoint + harness（K8sSpawner 讀 harness.py 塞進 Job 的 ConfigMap）
 COPY spawner /app/spawner
 COPY worker.py /app/
+COPY harness.py /app/
 
 # WORKER_SECRET is required at startup (worker.main() exits if unset).
 # Provide it via compose env / k8s Secret — do not bake into image.

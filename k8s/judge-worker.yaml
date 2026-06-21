@@ -1,0 +1,57 @@
+# judge-worker Deployment —— K8s Jobs 版判題 worker。
+# 跑在 judge namespace（RBAC SA 在這），用 K8sSpawner 開判題 Job。
+# 不再掛 docker.sock（DooD 已淘汰）；靠 judge-worker ServiceAccount 的 RBAC 開 Job。
+#
+# 前置：judge-rbac.yaml（SA + Role）、judge-networkpolicy.yaml、worker-secret（WORKER_SECRET）
+#       都要先 apply。redis / backend 在 default namespace，用跨 ns DNS 連。
+# 套用：kubectl apply -f k8s/judge-worker.yaml
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: judge-worker
+  namespace: judge
+  labels:
+    app: judge-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: judge-worker
+  template:
+    metadata:
+      labels:
+        app: judge-worker
+    spec:
+      serviceAccountName: judge-worker   # RBAC：能在 judge ns 開判題 Job
+      imagePullSecrets:
+        - name: ecr-secret               # judge ns 也要有 ecr-secret（與 default 分開）
+      containers:
+        - name: judge-worker
+          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/judge-worker:latest
+          imagePullPolicy: Always
+          env:
+            - name: SANDBOX_RUNTIME
+              value: k8s                 # ← 走 K8sSpawner（factory 切換）
+            - name: JUDGE_NAMESPACE
+              value: judge
+            # sandbox image 從 ECR 拉：prefix + language + suffix → .../sandbox-python:latest
+            - name: SANDBOX_IMAGE_PREFIX
+              value: 373686052056.dkr.ecr.us-east-1.amazonaws.com/sandbox-
+            - name: SANDBOX_IMAGE_SUFFIX
+              value: ":latest"
+            # redis / backend 在 default namespace → 跨 ns DNS
+            - name: REDIS_URL
+              value: redis://redis.default:6379/0
+            - name: BACKEND_URL
+              value: http://backend.default:8000/api/v1
+            - name: WORKER_SECRET
+              valueFrom:
+                secretKeyRef: { name: worker-secret, key: WORKER_SECRET }
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
