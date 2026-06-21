@@ -1,0 +1,59 @@
+# Postgres 定時備份 → S3 的 CronJob。
+# 每 5 分鐘跑一次 pg_dump → gzip → 上傳 S3 backup bucket。
+# 跑在 default ns（pg 在這）；連線用 postgres-secret，S3 憑證用 aws-creds。
+#
+# 套用：kubectl apply -f k8s/pg-backup-cronjob.yaml
+# 手動觸發一次（不等 5 分鐘）：kubectl create job --from=cronjob/pg-backup pg-backup-manual -n default
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-backup
+  namespace: default
+spec:
+  schedule: "*/5 * * * *"          # 每 5 分鐘（cron 格式：分 時 日 月 週）
+  concurrencyPolicy: Forbid        # 上一次還沒跑完就不重疊開新的
+  successfulJobsHistoryLimit: 3    # 保留最近 3 個成功 Job（看 log 用）
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1              # 失敗重試 1 次
+      ttlSecondsAfterFinished: 600 # 跑完 10 分鐘自動清 Job
+      template:
+        spec:
+          restartPolicy: Never
+          imagePullSecrets:
+            - name: ecr-secret
+          containers:
+            - name: pg-backup
+              image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/pg-backup:latest
+              imagePullPolicy: Always
+              env:
+                - name: POSTGRES_HOST
+                  value: pg
+                - name: POSTGRES_USER
+                  valueFrom:
+                    secretKeyRef: { name: postgres-secret, key: POSTGRES_USER }
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD }
+                - name: POSTGRES_DB
+                  valueFrom:
+                    secretKeyRef: { name: postgres-secret, key: POSTGRES_DB }
+                - name: BACKUP_BUCKET
+                  value: octest-pg-backups-hpi4bad6   # backup 專用 bucket
+                - name: AWS_REGION
+                  value: us-east-1
+                # 臨時 STS 憑證（會過期 → 重刷 aws-creds）。Phase 2.5 改 IRSA 可拿掉。
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef: { name: aws-creds, key: AWS_ACCESS_KEY_ID }
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef: { name: aws-creds, key: AWS_SECRET_ACCESS_KEY }
+                - name: AWS_SESSION_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: aws-creds, key: AWS_SESSION_TOKEN }
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { cpu: 250m, memory: 256Mi }

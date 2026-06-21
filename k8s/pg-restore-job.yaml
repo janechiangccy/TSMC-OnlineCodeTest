@@ -1,0 +1,49 @@
+# Postgres 還原 Job（restore drill / 災難復原）——人工觸發，不放 CronJob。
+# ⚠️ 破壞性：restore.sh 會先 DROP/CREATE schema 再灌入 dump。確認灌對 DB 再 apply。
+#
+# 用法：
+#   1) 預設還原「最新」備份。要指定特定備份（如出事前最後一個好的），
+#      取消下面 BACKUP_KEY 的註解並填檔名。
+#   2) kubectl apply -f k8s/pg-restore-job.yaml
+#      kubectl logs job/pg-restore -n default   # 看筆數 + checksum 驗證
+#   3) 重跑前先 kubectl delete job pg-restore -n default
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-restore
+  namespace: default
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: pg-restore
+          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/pg-backup:latest
+          imagePullPolicy: Always
+          command: ["/usr/local/bin/restore.sh"]
+          env:
+            # - name: BACKUP_KEY            # 指定還原哪個 dump（不填=抓最新）
+            #   value: octest-pg-YYYYMMDD-HHMMSSZ.sql.gz
+            - name: BACKUP_BUCKET
+              value: octest-pg-backups-hpi4bad6
+            - name: AWS_REGION
+              value: us-east-1
+            - name: POSTGRES_HOST
+              value: pg
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_DB } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: aws-creds, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: aws-creds, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: aws-creds, key: AWS_SESSION_TOKEN } }
