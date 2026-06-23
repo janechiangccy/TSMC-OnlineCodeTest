@@ -19,7 +19,7 @@
 frontend/dist/
 frontend/coverage/
 
-# Test coverage reports (pytest-cov, Sonar)
+# Test coverage reports (pytest-cov)
 backend/coverage.xml
 backend/htmlcov/
 backend/.coverage
@@ -33,11 +33,6 @@ scripts/e2e/test-results/
 
 # local-only — do not push
 /CLAUDE.md
-
-# SonarQube / SonarCloud scanner working directory
-.scannerwork/
-.sonar/
-.sonarlint/
 
 # k8s real Secret values — never commit (only secrets.example.yaml with placeholders is tracked)
 k8s/secret.yaml

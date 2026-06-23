@@ -240,10 +240,10 @@ def build_storage_from_env() -> StorageService:
         )
 
     return StorageService(
-        endpoint=os.environ.get("MINIO_ENDPOINT", "http://minio:9000"),  # NOSONAR — internal Docker Compose networking
+        endpoint=os.environ.get("MINIO_ENDPOINT", "http://minio:9000"),  # internal Docker Compose networking
         access_key=os.environ["MINIO_USER"],
         secret_key=os.environ["MINIO_PASSWORD"],
         bucket=os.environ.get("MINIO_BUCKET", "octest-submissions"),
         expires_sec=expires,
-        external_endpoint=os.environ.get("MINIO_EXTERNAL_ENDPOINT", "http://localhost:9000"),  # NOSONAR — local development endpoint
+        external_endpoint=os.environ.get("MINIO_EXTERNAL_ENDPOINT", "http://localhost:9000"),  # local development endpoint
     )
