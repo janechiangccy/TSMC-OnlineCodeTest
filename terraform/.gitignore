@@ -1,0 +1,19 @@
+# Terraform — never commit state (may contain secrets) or local working dirs.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Real variable values (use terraform.tfvars.example as the template).
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Plan output / overrides
+*.tfplan
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
