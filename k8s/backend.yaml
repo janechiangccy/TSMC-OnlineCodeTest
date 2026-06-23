@@ -102,9 +102,12 @@ metadata:
   labels:
     app: backend
 spec:
-  type: ClusterIP
+  # NodePort：在每個節點主機上開 30080，讓外部（EIP）能連進叢集內的 backend pod。
+  # 給 Cloudflare Pages Function 反向代理用；ClusterIP 行為仍保留，cloudflared 的 backend:8000 不受影響。
+  type: NodePort
   selector:
     app: backend
   ports:
     - port: 8000
       targetPort: 8000
+      nodePort: 30080
