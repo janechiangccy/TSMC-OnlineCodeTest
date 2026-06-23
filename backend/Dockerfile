@@ -11,7 +11,7 @@ ARG BUILD_ENV=production
 # Copy ONLY the dependency manifest first, install, THEN copy the rest of the source.
 COPY requirements.txt .
 COPY requirements-dev.txt .
-# NOSONAR — dependencies version locking is managed via requirements.txt and checked by developer
+# dependencies version locking is managed via requirements.txt and checked by developer
 # PyPI can be slow from some networks; use longer timeout + retries (same pattern as backend-ci.yml).
 RUN pip install --upgrade pip \
  && for attempt in 1 2 3 4 5; do \
@@ -48,7 +48,7 @@ RUN mkdir -p /var/log/app && \
     chown -R appuser:appuser /app /var/log/app
 
 # Source code last
-# NOSONAR — directories are writeable by appuser, but all copied files are read-only (0555) to prevent modification
+# directories are writeable by appuser, but all copied files are read-only (0555) to prevent modification
 COPY --chown=appuser:appuser . .
 RUN find /app -type d -exec chmod 0755 {} + && \
     find /app -type f -exec chmod 0555 {} +
