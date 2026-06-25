@@ -13,6 +13,8 @@ backend 排隊送進判題 sandbox、回傳 verdict。
 
 ## Architecture
 
+### 本地開發（docker-compose）
+
 ```
 browser → frontend → nginx → backend (FastAPI) ─┬─ pg (PostgreSQL)
                                                 ├─ (app_logs Volume) → Promtail → Loki ───┬➔ Grafana
@@ -20,6 +22,57 @@ browser → frontend → nginx → backend (FastAPI) ─┬─ pg (PostgreSQL)
                                                 └─ Redis Queue ─┬─ [submissions:pending] → judge-worker → docker run sandbox:{python,cpp}
                                                                 └─ [messages:email] → email-worker → SMTP → mailhog (Web UI: :8025)
 ```
+
+### 雲端部署 — Phase 1（k3s on AWS）
+
+把同一套服務搬上 AWS：前端靜態檔放 Cloudflare Pages，`/api` 由 Pages Function
+反向代理進 EC2 上的單節點 k3s；image 存 ECR、考生提交原始碼與 Postgres 備份存 S3；
+push 到 `main` 由 GitHub Actions 自動部署。
+
+```
+                  GitHub Actions CD：push main ─▶ build image ─▶ SSH 匯入 k3s ─▶ rollout
+                                                        │
+瀏覽器 ──HTTPS──▶ Cloudflare Pages（*.pages.dev，前端 SPA）
+                    │
+                    └─ Pages Function 反代 /api/* ──HTTP──▶ EC2 EIP : 30080（NodePort）
+                                                                │
+      ┌──────────────── k3s 單節點（EC2 / us-east-1）───────────┴──────────────┐
+      │                                                                        │
+      │   backend (FastAPI) ──┬── pg（Postgres StatefulSet + local-path PVC）   │
+      │         ▲             ├── redis（queue）                                │
+      │         │             └── CronJob: pg_dump ──▶ AWS S3（定時備份）        │
+      │     cloudflared                                                         │
+      │   （CF Quick Tunnel，後端 HTTPS 公開入口 /health）                       │
+      │                                                                        │
+      └────────────────────────────────────────────────────────────────────────┘
+          backend image ◀── ECR              考生提交原始碼 ◀──▶ AWS S3
+```
+
+- **Cloudflare Pages**：前端 SPA（`*.pages.dev`），全球 CDN + 免費 HTTPS。
+- **Pages Function**：把 `/api/*` 反代到後端，扮演雲端版的 dev proxy；瀏覽器與前端同源、無 CORS。因 Cloudflare Function 的 `fetch()` 不能連裸 IP（error 1003），反代目標用 EC2 的固定 public DNS（搭配固定 EIP）。
+- **EC2 + EIP + NodePort 30080**：固定公網入口；k3s 的 NodePort 把外部流量導進叢集內的 backend pod。
+- **k3s（單節點）**：backend (FastAPI)、pg (StatefulSet)、redis、cloudflared、pg_dump CronJob。
+- **cloudflared**：Cloudflare Quick Tunnel，提供後端一個 HTTPS 公開入口（如 `/health`）。
+- **ECR / S3**：ECR 存 backend image；S3 存考生提交原始碼與 Postgres 定時備份。
+- **GitHub Actions CD**：push `main` → build image → SSH 匯入 k3s containerd → `kubectl rollout`。
+- **Terraform**：以 IaC 描述 EC2 / Security Group / EIP / ECR / S3 / IAM。
+
+> judge-worker 改用 K8s Jobs API spawn sandbox（取代掛載 `docker.sock` 的 DooD）的 spawner 已完成，叢集整合與監控 / 通知等為後續階段工作。
+
+## Trade-offs Made and Why
+
+Phase 1 在有限時間 + AWS Academy Learner Lab 限制下交付，以下每個取捨都標明原因與下一步，而非隱藏：
+
+| 取捨 | 原因 | 下一步 |
+|---|---|---|
+| 前端 `/api` 經 CF Pages Function 反代到 EC2 NodePort，該段為 **HTTP 明文** | 無自訂域名 → 不能用 Named Tunnel；CF Function `fetch()` 不能連裸 IP（error 1003），改用固定 EIP 的 public DNS | 升級 Cloudflare **Named Tunnel**（買域名）→ 全程 HTTPS、免開對外 port |
+| NodePort 30080 對 `0.0.0.0/0` 全開 | Pages Function 出口 IP 不固定，無法以來源 IP 限制 | Named Tunnel 後關閉 NodePort，後端只走加密通道 |
+| 後端對外用 Cloudflare **Quick** Tunnel（URL 會變） | 無自訂域名、免費 TLS、範圍裁減 | Phase 2：Named Tunnel 或 ALB + ACM + Route53 |
+| GitHub Actions 用 static SSH key 直送 EC2 部署 | Phase 1 以交付優先；Learner Lab 無穩定 OIDC | Phase 2.5：GH Actions OIDC + STS AssumeRoleWithWebIdentity |
+| AWS STS 臨時憑證存 k8s Secret、手動刷新 | Learner Lab 無 IRSA，憑證每次 session 過期 | Phase 2.5：IRSA per ServiceAccount，自動取得短期憑證 |
+| Postgres 跑在叢集內（StatefulSet + local-path PVC） | 單節點 k3s、省 managed DB 成本 | Phase 2：EBS PV；Phase 2.5：對照 RDS |
+| k3s 單節點，而非多節點 EKS | Academy Lab 風險 + 兩天預算 | Phase 2：EKS 多節點跑同一份 manifest |
+| 單 replica、無 HPA / autoscaling | demo 規模 | Phase 3：HPA + cluster autoscaler |
 
 ## Roles
 
