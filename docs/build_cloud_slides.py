@@ -151,19 +151,8 @@ bullets(s, [
 
 # ---------- 5. 雲端架構 ----------
 s = page(5, "雲端架構（Phase 1 · k3s on AWS）")
-codebox(s, """        GitHub Actions CD:  push main -> build -> SSH import to k3s -> rollout
-                                          |
-browser --HTTPS-->  Cloudflare Pages (*.pages.dev, frontend SPA)
-                       |
-                       +-- Pages Function (/api proxy) --HTTP-->  EC2 EIP:30080 (NodePort)
-                                                                     |
-   ===== k3s single node (EC2 / us-east-1) ==============================
-     |  backend (FastAPI) --+-- pg (StatefulSet + local-path PVC)
-     |                      +-- redis (queue)
-     |                      +-- CronJob pg_dump  -->  AWS S3 (backup)
-     |  cloudflared (Quick Tunnel, backend HTTPS entry: /health)
-   =====================================================================
-       backend image  <-  ECR          submission source  <->  AWS S3""", top=2.4, height=7.6, size=16)
+pic5 = s.shapes.add_picture("docs/architecture-phase1-cloud.png", Inches(0), Inches(2.3), height=Inches(8.3))
+pic5.left = int((prs.slide_width - pic5.width) / 2)  # 水平置中
 
 # ---------- 6. 請求路徑差異 ----------
 s = page(6, "關鍵差異：/api 請求怎麼到後端")
