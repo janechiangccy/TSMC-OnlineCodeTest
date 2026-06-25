@@ -40,9 +40,9 @@ spec:
               value: 373686052056.dkr.ecr.us-east-1.amazonaws.com/sandbox-
             - name: SANDBOX_IMAGE_SUFFIX
               value: ":latest"
-            # redis / backend 在 default namespace → 跨 ns DNS
+            # Phase 2：redis 改連 AWS ElastiCache（managed）；backend 仍在 cluster（跨 ns DNS）
             - name: REDIS_URL
-              value: redis://redis.default:6379/0
+              value: redis://octest-redis.6hheol.0001.use1.cache.amazonaws.com:6379/0
             - name: BACKEND_URL
               value: http://backend.default:8000/api/v1
             - name: WORKER_SECRET

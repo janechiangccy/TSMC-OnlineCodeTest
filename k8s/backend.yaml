@@ -18,22 +18,22 @@ spec:
       imagePullSecrets:
         - name: ecr-secret           # 私有 ECR 認證用，pull image 才不會 401
       initContainers:
-        # 等 Postgres 就緒再啟動 backend，解決 EC2 stop/start 重開機的競態：
-        # k3s 重啟時 flannel 網路/DNS 與 pg 都還沒 ready，backend 的 alembic 會
-        # 連不上 'pg'（無法解析 hostname）而 exit 1。這個 initContainer 會 loop 到
-        # pg:5432 可連（DNS 能解析 + pg 接受連線）才結束，主容器才開始跑。
+        # 等 RDS 可連再啟動 backend，解決 EC2 stop/start 重開機的競態：
+        # k3s 重啟時 flannel 網路/DNS 還沒 ready，backend 的 alembic 會連不上
+        # RDS（無法出 cluster / 解析 hostname）而 exit 1。這個 initContainer 會
+        # loop 到 RDS:5432 可連（網路通 + RDS 接受連線）才結束，主容器才開始跑。
         - name: wait-for-pg
           image: busybox:1.36
           command:
             - sh
             - -c
             - |
-              echo "等待 Postgres (pg:5432) 就緒..."
-              until nc -z pg 5432; do
-                echo "pg 尚未就緒，2 秒後重試..."
+              echo "等待 RDS (5432) 就緒..."
+              until nc -z octest-db.cdyojdtntmjx.us-east-1.rds.amazonaws.com 5432; do
+                echo "RDS 尚未就緒，2 秒後重試..."
                 sleep 2
               done
-              echo "pg 已就緒，放行 backend 啟動。"
+              echo "RDS 已就緒，放行 backend 啟動。"
       containers:
         - name: backend
           image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/octest-backend:latest
@@ -44,7 +44,9 @@ spec:
             - containerPort: 8000
           env:
             - name: POSTGRES_HOST
-              value: pg               # k8s service 名稱、非機密，保留明文
+              # Phase 2：改連 AWS RDS（managed），不再是 cluster 內的 pg service。
+              # endpoint 非機密、會變動 → 保留明文；帳密仍走 postgres-secret。
+              value: octest-db.cdyojdtntmjx.us-east-1.rds.amazonaws.com
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef: { name: postgres-secret, key: POSTGRES_USER }
@@ -55,7 +57,8 @@ spec:
               valueFrom:
                 secretKeyRef: { name: postgres-secret, key: POSTGRES_DB }
             - name: REDIS_HOST
-              value: redis
+              # Phase 2：改連 AWS ElastiCache（managed），single-node node endpoint。
+              value: octest-redis.6hheol.0001.use1.cache.amazonaws.com
             - name: REDIS_PORT
               value: "6379"
             - name: JWT_SECRET
