@@ -24,8 +24,7 @@ spec:
         app: judge-worker
     spec:
       serviceAccountName: judge-worker   # RBAC：能在 judge ns 開判題 Job
-      imagePullSecrets:
-        - name: ecr-secret               # judge ns 也要有 ecr-secret（與 default 分開）
+      # EKS：node role 自帶 ECR read → 免 ecr-secret（含 sandbox image 也由 node 身分拉）。
       containers:
         - name: judge-worker
           image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/judge-worker:latest
