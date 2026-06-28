@@ -1,4 +1,8 @@
-# Single-node k3s server. Mirrors the hand-built "k3s-server" instance.
+# Single-node k3s server — RETIRED in Phase 3 (k3s -> EKS).
+# Commented out, not deleted: kept as historical record. It was never imported
+# into state (Phase 3 keeps ECR/S3 under Terraform but leaves the soon-retired
+# compute unmanaged), so removing it from config does NOT destroy the live node.
+/*
 resource "aws_instance" "k3s" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
@@ -27,3 +31,4 @@ resource "aws_instance" "k3s" {
     prevent_destroy = true
   }
 }
+*/

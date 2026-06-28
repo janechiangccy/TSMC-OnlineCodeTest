@@ -1,3 +1,8 @@
+# k3s node networking (SG + EIP) — RETIRED in Phase 3 (k3s -> EKS).
+# Commented out, not deleted; never imported into state, so removing it does not
+# touch the live SG/EIP. EKS gets its own SG (managed by aws_eks_cluster) and
+# needs no EIP (nodes use auto-assigned public IPs in the public subnets).
+/*
 # Security group for the k3s node. The live SG ("k3s-sg") only opens SSH:
 # the app is reached over an outbound Cloudflare Tunnel, so no 80/443 ingress
 # is needed. NodePorts are reached by SSH-tunneling, not by opening them here.
@@ -40,3 +45,4 @@ resource "aws_eip_association" "k3s" {
   instance_id   = aws_instance.k3s.id
   allocation_id = aws_eip.k3s.id
 }
+*/
