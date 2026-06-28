@@ -15,8 +15,8 @@ spec:
       labels:
         app: backend
     spec:
-      imagePullSecrets:
-        - name: ecr-secret           # 私有 ECR 認證用，pull image 才不會 401
+      # EKS：node IAM role（LabEksNodeRole）自帶 ECR read → kubelet 用 node 身分拉映像，
+      # 不再需要 ecr-secret（k3s 時代每 12h 要刷的痛點在 EKS 消失）。
       initContainers:
         # 等 RDS 可連再啟動 backend，解決 EC2 stop/start 重開機的競態：
         # k3s 重啟時 flannel 網路/DNS 還沒 ready，backend 的 alembic 會連不上
@@ -121,10 +121,15 @@ metadata:
   namespace: default
   labels:
     app: backend
+  annotations:
+    # EKS in-tree cloud-controller-manager 用叢集權限 + service-linked role 開 NLB，
+    # 免 AWS Load Balancer Controller / IRSA（Learner Lab 禁建 IAM role 的繞道）。
+    # internet-facing 為預設（要內部用 aws-load-balancer-internal: "true"）。
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
 spec:
-  # NodePort：在每個節點主機上開 30080，讓外部（EIP）能連進叢集內的 backend pod。
-  # 給 Cloudflare Pages Function 反向代理用；ClusterIP 行為仍保留，cloudflared 的 backend:8000 不受影響。
-  type: NodePort
+  # LoadBalancer：CCM 自動開 AWS NLB 對外；同時仍保留 ClusterIP，
+  # 所以 judge-worker 的 backend.default:8000 不受影響，只是多一個對外入口。
+  type: LoadBalancer
   selector:
     app: backend
   ports:

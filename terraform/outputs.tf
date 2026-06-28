@@ -3,6 +3,8 @@ output "account_id" {
   value       = data.aws_caller_identity.current.account_id
 }
 
+# k3s node outputs — RETIRED in Phase 3 (resources commented out in compute.tf/network.tf).
+/*
 output "instance_id" {
   value = aws_instance.k3s.id
 }
@@ -15,6 +17,7 @@ output "public_ip" {
 output "security_group_id" {
   value = aws_security_group.k3s.id
 }
+*/
 
 output "ecr_repository_urls" {
   description = "Push targets for the build/CD pipeline."

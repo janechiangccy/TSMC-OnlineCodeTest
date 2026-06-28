@@ -7,3 +7,13 @@ env          = "phase1"
 # key_name             = "k3s-key"
 # iam_instance_profile = "LabInstanceProfile"
 # ssh_ingress_cidrs    = ["1.2.3.4/32"]  # tighten for production
+
+# --- EKS (Phase 3) ---
+# The role names carry an account-specific suffix. Find yours with:
+#   aws iam list-roles --profile lab \
+#     --query "Roles[?contains(RoleName,'LabEks')].RoleName" --output text
+eks_cluster_role_name = "c198...-LabEksClusterRole-xxxx"
+eks_node_role_name    = "c198...-LabEksNodeRole-xxxx"
+# eks_cluster_name    = "octest-eks"
+# eks_version         = "1.32"
+# eks_azs             = ["us-east-1a", "us-east-1b"]
