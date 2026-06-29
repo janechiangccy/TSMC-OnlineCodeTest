@@ -18,13 +18,13 @@ import logging
 from contextlib import asynccontextmanager
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Response, status
 from prometheus_fastapi_instrumentator import Instrumentator
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.logging import setup_logging
 from app.core.config import settings
-from app.core.redis_client import init_redis_health_check
+from app.core.redis_client import init_redis_health_check, redis_client
 from app.models.user import User
 
 setup_logging(log_level=getattr(settings, "LOG_LEVEL", "INFO"))
@@ -74,6 +74,46 @@ def root():
 def health():
     # Liveness probe: this process is alive. Does not check DB.
     return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readyz(response: Response):
+    # Readiness（深檢查）：判斷「現在能不能服務一個真實請求」，與 /health（liveness, 淺）刻意分開。
+    # 依賴掛掉時回 503 → kubelet 把本 pod 移出 Service endpoints（停送流量）但「不重啟」；
+    # 依賴恢復後下一次探測通過，pod 自動加回 endpoints。connect_timeout 壓在 probe 的 timeoutSeconds 內。
+    checks = {}
+
+    # Postgres 是「硬依賴」：backend 幾乎所有 API 都要 DB，連不到就不該收流量 → 失敗即 503。
+    db_ok = True
+    try:
+        db_url = getattr(settings, "DATABASE_URL", None) or os.environ.get("DATABASE_URL")
+        if not db_url:
+            pg_host = os.environ.get("POSTGRES_HOST", "pg")
+            pg_user = os.environ.get("POSTGRES_USER", "postgres")
+            pg_pass = os.environ.get("POSTGRES_PASSWORD", "")
+            pg_db = os.environ.get("POSTGRES_DB", "postgres")
+            db_url = f"postgresql://{pg_user}:{pg_pass}@{pg_host}:5432/{pg_db}"
+        with psycopg.connect(db_url, connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        checks["postgres"] = "ok"
+    except Exception as exc:
+        checks["postgres"] = f"error: {exc}"
+        db_ok = False
+
+    # Redis 是「軟依賴」：只有判題佇列用到，多數 API 不需要 → 回報狀態但不擋流量。
+    # 硬/軟的判準：少了它，我還能不能服務「大部分」請求？能 → 軟（不該因它把全部流量切掉）。
+    try:
+        redis_client.ping()
+        checks["redis"] = "ok"
+    except Exception as exc:
+        checks["redis"] = f"degraded: {exc}"
+
+    if not db_ok:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "unavailable", "checks": checks}
+    return {"status": "ok", "checks": checks}
 
 
 @app.get("/db-check")

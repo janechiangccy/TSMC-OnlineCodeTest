@@ -36,7 +36,7 @@ spec:
               echo "RDS 已就緒，放行 backend 啟動。"
       containers:
         - name: backend
-          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/octest-backend:latest
+          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/octest-backend:readyz-d144d42
           # IfNotPresent：CD（cd-backend.yml）用 SSH 把 build 好的 image 匯入 k3s containerd、
           # 再 set image 成 git-sha tag。本地已有就不去 ECR 拉（CD 不依賴會過期的 ECR 憑證）。
           imagePullPolicy: IfNotPresent
@@ -101,11 +101,14 @@ spec:
             httpGet: { path: /health, port: 8000 }
             periodSeconds: 5
             failureThreshold: 30      # 最多給 ~150s (5s×30) 跑完 migration + 啟動
-          # readinessProbe：沒過 → 從 Service endpoints 移除（不送流量），但不重啟
+          # readinessProbe：沒過 → 從 Service endpoints 移除（不送流量），但不重啟。
+          # 深檢查 /readyz：ping DB(硬依賴,壞→503) + Redis(軟依賴,只回報)，依賴斷線時
+          # backend 自動退出流量、恢復後自動加回。liveness 仍用淺的 /health → 不會被依賴抖動誤殺。
+          # timeoutSeconds=4 給深檢查（含 connect_timeout=3）足夠時間，避免誤判逾時。
           readinessProbe:
-            httpGet: { path: /health, port: 8000 }
+            httpGet: { path: /readyz, port: 8000 }
             periodSeconds: 10
-            timeoutSeconds: 2
+            timeoutSeconds: 4
             failureThreshold: 3
           # livenessProbe：連續失敗 → kubelet 重啟容器（救死當的 process）
           livenessProbe:
