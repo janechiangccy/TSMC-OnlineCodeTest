@@ -6,7 +6,8 @@ metadata:
   labels:
     app: backend
 spec:
-  replicas: 1
+  # replicas 交給 HPA（backend-hpa.yaml）管理，這裡刻意不寫死，
+  # 否則 kubectl apply 會把 HPA 擴出來的數量壓回 1、跟 HPA 打架。
   selector:
     matchLabels:
       app: backend

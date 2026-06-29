@@ -1,0 +1,38 @@
+# backend HPA —— 依 CPU 使用率自動水平擴縮（Phase 3 Step 4）。
+# 前置：metrics-server 已裝（提供 metrics.k8s.io）；backend 有 resources.requests.cpu（算 % 的分母）。
+# 公式：期望 pod = ⌈現 pod × (現平均 CPU% / 目標 50%)⌉，clamp 到 [min,max]。
+# 套用：kubectl apply -f k8s/backend-hpa.yaml；觀察：kubectl get hpa backend -w
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend
+  namespace: default
+  labels:
+    app: backend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization       # 用「相對 requests 的百分比」而非絕對值
+          averageUtilization: 50   # 全部 pod 平均 CPU 超過 requests 的 50%(=50m) 就擴
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0    # 壓力來了立刻擴，不等待
+      policies:
+        - type: Pods
+          value: 2                     # 一次最多 +2 個 pod
+          periodSeconds: 15
+    scaleDown:
+      stabilizationWindowSeconds: 60   # 負載降了等 60s 才縮（預設 300s 防抖動，demo 縮短）
+      policies:
+        - type: Pods
+          value: 1                     # 一次最多 -1 個，慢慢收
+          periodSeconds: 30
