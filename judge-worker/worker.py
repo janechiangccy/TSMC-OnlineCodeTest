@@ -71,6 +71,12 @@ WORKER_SECRET = os.environ.get("WORKER_SECRET")          # required at runtime; 
 QUEUE_PENDING = os.getenv("QUEUE_PENDING", "submissions:pending")
 QUEUE_PROCESSING = os.getenv("QUEUE_PROCESSING", "submissions:processing")
 
+# Liveness heartbeat：exec probe 檢查此檔新鮮度判斷 worker 是否卡死。
+# BLMOVE_TIMEOUT 讓 worker 閒置（無任務）時也每 N 秒醒來一次刷新 heartbeat，
+# 避免「閒置阻塞」被誤判成「卡死」。
+HEARTBEAT_PATH = os.getenv("HEARTBEAT_PATH", "/tmp/worker-heartbeat")
+BLMOVE_TIMEOUT = int(os.getenv("BLMOVE_TIMEOUT", "5"))
+
 # sandbox image 命名：compose（docker）用本地短名 "sandbox:python"；
 # k8s 從 ECR 拉，要完整 URL，例：SANDBOX_IMAGE_PREFIX=".../sandbox-" + SANDBOX_IMAGE_SUFFIX=":latest"
 #   → ".../sandbox-python:latest"。預設維持 compose 的 "sandbox:" + "" 行為。
@@ -90,6 +96,17 @@ SOURCE_FILENAME_BY_LANGUAGE = {
 }
 
 log = logging.getLogger("worker")
+
+
+def _touch_heartbeat() -> None:
+    """寫 liveness heartbeat（exec probe 檢查它夠不夠新）。寫在「主迴圈每圈」+「判題每個
+    testcase」→ 讓『閒置』與『忙判題』都保持新鮮，只有 worker 真的卡死才會 stale → 觸發重啟。
+    寫檔失敗刻意吞掉：heartbeat 是輔助、不在判題關鍵路徑上，不能因它讓 worker 崩。"""
+    try:
+        with open(HEARTBEAT_PATH, "w") as f:
+            f.write(str(time.time()))
+    except Exception:
+        pass
 
 
 # ── verdict ────────────────────────────────────────────────────────
@@ -181,6 +198,7 @@ def run_official(
         )
 
     for idx, tc in enumerate(testcases, start=1):
+        _touch_heartbeat()   # 判題進行中也刷新，避免長題（多 testcase）被 liveness 誤判卡死
         log.info(
             f"[TC {idx}/{len(testcases)}] 正在孵化沙盒容器執行測試... [SubmissionID: {submission_id}]",
             extra={"submission_id": submission_id, "testcase_id": tc["testcase_id"]}
@@ -400,7 +418,11 @@ def consume_once(
         True  — process_submission 有被執行（submission 判題流程正常啟動）。
         False — 訊息被 discard（JSON 解析失敗 或 不支援的 submission_type）。
     """
-    raw = r.blmove(QUEUE_PENDING, QUEUE_PROCESSING, timeout=0, src="LEFT", dest="RIGHT")
+    raw = r.blmove(QUEUE_PENDING, QUEUE_PROCESSING, timeout=BLMOVE_TIMEOUT, src="LEFT", dest="RIGHT")
+
+    # blmove 逾時（閒置、佇列無任務）→ 沒撈到東西，直接回；主迴圈會再刷 heartbeat 後重等。
+    if raw is None:
+        return False
 
     # JSON parse 失敗 → ACK 丟掉（壞訊息留也沒用）、不送 callback
     try:
@@ -475,7 +497,9 @@ def main() -> None:
         log.info("開機掃描完成，PROCESSING 隊列清空，無孤兒任務。")
 
     log.info(f"進入主循環傾聽隊列 (BLMOVE {QUEUE_PENDING} → {QUEUE_PROCESSING})...")
+    _touch_heartbeat()   # 開機先寫一次，讓 liveness initialDelay 後就有檔可讀
     while True:
+        _touch_heartbeat()
         consume_once(r, spawner, http)
 
 

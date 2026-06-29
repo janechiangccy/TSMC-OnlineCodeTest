@@ -27,7 +27,7 @@ spec:
       # EKS：node role 自帶 ECR read → 免 ecr-secret（含 sandbox image 也由 node 身分拉）。
       containers:
         - name: judge-worker
-          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/judge-worker:latest
+          image: 373686052056.dkr.ecr.us-east-1.amazonaws.com/judge-worker:hb-d144d42
           imagePullPolicy: Always
           env:
             - name: SANDBOX_RUNTIME
@@ -54,3 +54,21 @@ spec:
             limits:
               cpu: 250m
               memory: 256Mi
+          # liveness（exec）：judge-worker 沒有 HTTP port → 不能 httpGet/tcpSocket，改在容器內
+          # 跑指令檢查 heartbeat 新鮮度。worker.py 每圈(閒置≤5s)+判題每個 testcase 都刷新
+          # /tmp/worker-heartbeat；process 若卡死不再刷新 → 超過 staleness(30s) → exit 1 → 重啟。
+          # staleness 須 > 單一 testcase 最長 timeout(time_limit+2s)，避免長題誤判。
+          # 不設 readinessProbe：worker 無 Service、無入站流量可 gate（拉模式 blmove 自我節流）。
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - |
+                  import os, time, sys
+                  hb = "/tmp/worker-heartbeat"
+                  fresh = os.path.exists(hb) and (time.time() - os.path.getmtime(hb) < 30)
+                  sys.exit(0 if fresh else 1)
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
