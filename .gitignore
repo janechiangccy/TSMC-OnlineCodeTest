@@ -33,6 +33,21 @@ scripts/e2e/test-results/
 
 # local-only — do not push
 /CLAUDE.md
+# local-only docs (same convention as CLAUDE.md)
+*.local.md
+
+# macOS junk
+.DS_Store
+
+# local Claude Code config
+.claude/
+
+# backup files (e.g. *.pptx.bak, .bak2…)
+*.bak
+*.bak[0-9]
+
+# root-level test artifacts (scripts/e2e/test-results already covered above)
+/test-results/
 
 # k8s real Secret values — never commit (only secrets.example.yaml with placeholders is tracked)
 k8s/secret.yaml
