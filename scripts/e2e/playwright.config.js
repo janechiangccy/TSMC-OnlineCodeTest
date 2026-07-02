@@ -11,7 +11,8 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   use: {
-    baseURL: 'http://localhost:5173',
+    // 預設打本地 dev server；設 E2E_BASE_URL 可改打線上站（如 https://online-code-test.pages.dev）
+    baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',
