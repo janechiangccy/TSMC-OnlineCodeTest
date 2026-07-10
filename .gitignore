@@ -1,4 +1,7 @@
-.env
+# real env values — never commit (.env.prod, .env.local, … all covered)
+.env*
+!.env.example
+!.env.prod.example
 .venv/
 .venv*/
 .vscode/
@@ -33,8 +36,32 @@ scripts/e2e/test-results/
 
 # local-only — do not push
 /CLAUDE.md
+# local-only docs (same convention as CLAUDE.md)
+*.local.md
+
+# macOS junk
+.DS_Store
+
+# local Claude Code config
+.claude/
+
+# backup files (e.g. *.pptx.bak, .bak2…)
+*.bak
+*.bak[0-9]
+
+# root-level test artifacts (scripts/e2e/test-results already covered above)
+/test-results/
 
 # k8s real Secret values — never commit (only secrets.example.yaml with placeholders is tracked)
 k8s/secret.yaml
 k8s/secrets.yaml
 !k8s/secrets.example.yaml
+
+# private keys / credentials — never commit
+# k3s-key.pem is referenced by cd-backend.yml, so it can plausibly land here.
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+kubeconfig*
+.kube/
