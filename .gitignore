@@ -1,4 +1,7 @@
-.env
+# real env values — never commit (.env.prod, .env.local, … all covered)
+.env*
+!.env.example
+!.env.prod.example
 .venv/
 .venv*/
 .vscode/
@@ -53,3 +56,12 @@ scripts/e2e/test-results/
 k8s/secret.yaml
 k8s/secrets.yaml
 !k8s/secrets.example.yaml
+
+# private keys / credentials — never commit
+# k3s-key.pem is referenced by cd-backend.yml, so it can plausibly land here.
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+kubeconfig*
+.kube/
