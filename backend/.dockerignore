@@ -7,6 +7,10 @@ __pycache__/
 # Virtual envs (must never end up in an image)
 .venv/
 venv/
+.venv-alembic/
+
+# Coverage / test output — not source, never belongs in the image
+htmlcov/
 
 # Editors / OS noise
 .DS_Store
