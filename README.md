@@ -14,6 +14,12 @@ isolated judge sandbox, and returns a verdict.
 > The cloud migration is entirely my own work. The backend, worker, and sandbox modules were
 > built collaboratively by the original team. The migration plan lives in
 > [`docs/cloud-migration-plan.md`](docs/cloud-migration-plan.md).
+>
+> 📊 **Architecture walkthrough (slides):**
+> [**English — download PPTX**](docs/slides-eks-architecture-en.pptx) ·
+> [English source](docs/slides-eks-architecture-en.md) ·
+> [中文](docs/slides-eks-architecture.md)
+> — a recruiter-friendly deck on the k3s → EKS migration and the engineering decisions behind it.
 
 ## Architecture
 
